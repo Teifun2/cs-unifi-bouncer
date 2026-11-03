@@ -133,20 +133,6 @@ func (mal *unifiAddrList) loadUnifiState(ctx context.Context) {
 		mal.firewallRule[ipv6][rule.Name] = cached
 	}
 
-	// Check if firewall policies exists, delete them to start fresh
-	if mal.isZoneBased {
-		policies, err := mal.c.ListFirewallZonePolicy(ctx, unifiSite)
-		if err != nil {
-			log.Fatal().Err(err).Msg("Failed to get firewall policies")
-		}
-
-		for _, policy := range policies {
-			if strings.Contains(policy.Name, "cs-unifi-bouncer") {
-				mal.c.DeleteFirewallZonePolicy(ctx, unifiSite, policy.ID)
-			}
-		}
-	}
-
 	// Cache Firewall Zones
 	if mal.isZoneBased {
 		if len(unifiZoneSrc) == 0 || len(unifiZoneDst) == 0 {
@@ -173,7 +159,101 @@ func (mal *unifiAddrList) loadUnifiState(ctx context.Context) {
 				log.Fatal().Msgf("Destination Zone %s not found", zone)
 			}
 		}
+
+		mal.adoptFirewallZonePolicies(ctx, zones)
 	}
+}
+
+// adoptFirewallZonePolicies caches the bouncer's existing zone policies so they
+// are updated in place. Deleting and recreating them would move them to the
+// controller's default position and discard the order the user chose.
+func (mal *unifiAddrList) adoptFirewallZonePolicies(ctx context.Context, zones []unifi.FirewallZone) {
+	policies, err := mal.c.ListFirewallZonePolicy(ctx, unifiSite)
+	if err != nil {
+		log.Fatal().Err(err).Msg("Failed to get firewall policies")
+	}
+
+	zoneNames := make(map[string]string, len(zones))
+	for _, zone := range zones {
+		zoneNames[zone.ID] = zone.Name
+	}
+
+	for _, policy := range policies {
+		ipv6, index, ok := parseBouncerPolicyName(policy.Name)
+		if !ok {
+			continue
+		}
+
+		cached := FirewallZonePolicyCache{
+			id:      policy.ID,
+			groupId: policy.Source.IPGroupID,
+			index:   index,
+			zoneSrc: zoneNames[policy.Source.ZoneID],
+			zoneDst: zoneNames[policy.Destination.ZoneID],
+		}
+
+		// A name that does not match the policy's zones (e.g. a renamed zone) is
+		// never looked up again; clear the zones so orphan cleanup removes it.
+		if policy.Name != bouncerPolicyName(ipv6, cached.zoneSrc, cached.zoneDst, index) {
+			cached.zoneSrc, cached.zoneDst = "", ""
+		}
+
+		if _, exists := mal.firewallZonePolicy[ipv6][policy.Name]; exists {
+			log.Warn().Msgf("Deleting duplicate firewall policy %s", policy.Name)
+			if err := mal.c.DeleteFirewallZonePolicy(ctx, unifiSite, policy.ID); err != nil {
+				log.Error().Err(err).Msgf("Failed to delete duplicate firewall policy: %s", policy.Name)
+			}
+			continue
+		}
+
+		// Clearing the cached group forces an in-place update on the next
+		// reconcile, which keeps the policy's ID and position.
+		if !policyMatchesSpec(policy) {
+			cached.groupId = ""
+		}
+
+		mal.firewallZonePolicy[ipv6][policy.Name] = cached
+	}
+}
+
+func bouncerPolicyName(ipv6 bool, zoneSrc, zoneDst string, index int) string {
+	return fmt.Sprintf("cs-unifi-bouncer-%s-%s->%s-%d", ipVersionStringFor(ipv6), zoneSrc, zoneDst, index)
+}
+
+// parseBouncerPolicyName parses cs-unifi-bouncer-<ipv4|ipv6>-<src>-><dst>-<index>.
+// Zone names may contain hyphens, so only the IP version and index are read here.
+func parseBouncerPolicyName(name string) (ipv6 bool, index int, ok bool) {
+	var rest string
+	switch {
+	case strings.HasPrefix(name, "cs-unifi-bouncer-ipv4-"):
+		rest = strings.TrimPrefix(name, "cs-unifi-bouncer-ipv4-")
+	case strings.HasPrefix(name, "cs-unifi-bouncer-ipv6-"):
+		ipv6 = true
+		rest = strings.TrimPrefix(name, "cs-unifi-bouncer-ipv6-")
+	default:
+		return false, 0, false
+	}
+	if !strings.Contains(rest, "->") {
+		return false, 0, false
+	}
+	sep := strings.LastIndex(rest, "-")
+	index, err := strconv.Atoi(rest[sep+1:])
+	if err != nil || index < 0 {
+		return false, 0, false
+	}
+	return ipv6, index, true
+}
+
+// policyMatchesSpec reports whether an existing policy already has the settings
+// postFirewallPolicy would write, apart from the source group.
+func policyMatchesSpec(policy unifi.FirewallZonePolicy) bool {
+	states := slices.Clone(policy.ConnectionStates)
+	slices.Sort(states)
+	return policy.Action == "BLOCK" &&
+		policy.Enabled &&
+		policy.ConnectionStateType == "CUSTOM" &&
+		slices.Equal(states, []string{"INVALID", "NEW"}) &&
+		policy.Logging == unifiLogging
 }
 
 // groupIndex extracts the integer index encoded in a group or rule name of the
@@ -401,7 +481,7 @@ func (mal *unifiAddrList) updateFirewall(ctx context.Context, ipv6 bool) bool {
 		if mal.isZoneBased {
 			for _, zoneSrc := range unifiZoneSrc {
 				for _, zoneDst := range unifiZoneDst {
-					policyName := fmt.Sprintf("cs-unifi-bouncer-%s-%s->%s-%d", ipVersionString, zoneSrc, zoneDst, index)
+					policyName := bouncerPolicyName(ipv6, zoneSrc, zoneDst, index)
 					policyId := ""
 					cachedGroupId := ""
 					if policyCache, exists := mal.firewallZonePolicy[ipv6][policyName]; exists {

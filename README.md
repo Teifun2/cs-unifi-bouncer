@@ -85,13 +85,15 @@ The bouncer configuration is made via environment variables:
 | `UNIFI_LOGGING`               | Generate Syslog entries when the firewall rules are matched                                                                                     | `false`                 |          ❌           |
 | `UNIFI_ZONE_SRC`              | Space separated list of Source Zones for Firewall Policy in Zone Based mode                                                                     | `External`              |          ❌           |
 | `UNIFI_ZONE_DST`              | Space separated list of Destination Zones for Firewall Policy in Zone Based mode                                                                | `Internal Vpn Hotspot`  |          ❌           |
-| `UNIFI_POLICY_REORDERING`     | Enable automatic reordering of firewall policies to ensure cs-unifi-bouncer policies have highest priority (before custom and default policies) | `false`                 |          ❌           |
+| `UNIFI_POLICY_REORDERING`     | Enable automatic reordering of firewall policies to ensure cs-unifi-bouncer policies have highest priority (before custom and default policies). When disabled, existing policies are left where you placed them | `false`                 |          ❌           |
 | `UNIFI_LOG_CLEANUP`           | Enable automatic cleanup of MongoDB audit log entries to prevent CPU overload (see [Troubleshooting](#mongodb-cpu-overload))                    | `false`                 |          ❌           |
 | `UNIFI_LOG_CLEANUP_USER`      | SSH username for audit log cleanup (usually `root` for UDM devices)                                                                             | `root`                  |          ❌           |
 | `UNIFI_LOG_CLEANUP_PASSWORD`  | SSH password for audit log cleanup                                                                                                              | `none`                  | ✅ if cleanup enabled |
 | `UNIFI_LOG_CLEANUP_MINUTES`   | How often (in minutes) the audit log cleanup runs and how far back (in minutes) it removes audit log entries                                    | `30`                    |          ❌           |
 | `ENABLE_METRICS`              | Enable reporting of remediation metrics (blocked requests and active decisions) to CrowdSec using UniFi traffic flows.                          | `false`                 |          ❌           |
 | `CROWDSEC_METRICS_MINUTES`    | How often (in minutes) to poll UniFi for new traffic flows and send metrics back to CrowdSec.                                                   | `15`                    |          ❌           |
+
+> **Policy placement (zone-based firewall):** the bouncer updates its existing zone policies in place, so restarts keep their position and IDs. Policies are only moved when `UNIFI_POLICY_REORDERING` is enabled.
 
 > **Metrics origin:** the bouncer currently reports every remediation metric with `origin=crowdsec`. The original decision origin (`CAPI`, `cscli`, `lists:...`) is not tracked yet, so per-origin breakdowns in the CrowdSec Console are approximate.
 
