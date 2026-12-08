@@ -1006,3 +1006,138 @@ func TestFailedGroupCleanupIsRetriedOnEmptyStream(t *testing.T) {
 		})
 	}
 }
+
+func zoneTestFake(t *testing.T) *fakeUnifi {
+	t.Helper()
+	testSettings(t, 3)
+	unifiZoneSrc = []string{"External"}
+	unifiZoneDst = []string{"Internal"}
+	f := newFakeUnifi()
+	f.zoneBased = true
+	f.zones = []unifi.FirewallZone{{ID: "z-ext", Name: "External"}, {ID: "z-int", Name: "Internal"}}
+	return f
+}
+
+func zoneTestPolicy(name, groupID string) unifi.FirewallZonePolicy {
+	return unifi.FirewallZonePolicy{
+		ID:                  "existing-" + name,
+		Name:                name,
+		Action:              "BLOCK",
+		Enabled:             true,
+		ConnectionStateType: "CUSTOM",
+		ConnectionStates:    []string{"NEW", "INVALID"},
+		Source:              unifi.FirewallZonePolicySource{ZoneID: "z-ext", IPGroupID: groupID},
+		Destination:         unifi.FirewallZonePolicyDestination{ZoneID: "z-int"},
+	}
+}
+
+func zoneTestGroup(f *fakeUnifi) {
+	f.groups["cs-unifi-bouncer-ipv4-0"] = unifi.FirewallGroup{
+		ID:           "group-0",
+		Name:         "cs-unifi-bouncer-ipv4-0",
+		GroupType:    "address-group",
+		GroupMembers: []string{"10.0.0.0"},
+	}
+}
+
+// A restart must keep the existing zone policy: deleting and recreating it moves
+// it to the controller's default position and loses the user's ordering.
+func TestZoneRestartKeepsExistingPolicy(t *testing.T) {
+	f := zoneTestFake(t)
+	mal := loadTestState(f)
+	for _, addr := range addressesFor(3) {
+		mal.add(decision(addr))
+	}
+	flush(mal, false)
+	policyID := f.policies["cs-unifi-bouncer-ipv4-External->Internal-0"].ID
+
+	f.resetCounts()
+	restarted := loadTestState(f)
+	for _, addr := range addressesFor(3) {
+		restarted.add(decision(addr))
+	}
+	flush(restarted, false)
+
+	if f.policyCreates != 0 || f.policyUpdates != 0 || f.policyDeletes != 0 {
+		t.Fatalf("restart touched policy: creates=%d updates=%d deletes=%d",
+			f.policyCreates, f.policyUpdates, f.policyDeletes)
+	}
+	if got := f.policies["cs-unifi-bouncer-ipv4-External->Internal-0"].ID; got != policyID {
+		t.Fatalf("policy ID = %q, want %q", got, policyID)
+	}
+}
+
+// Policies created by older versions (connection state ALL) are updated in place
+// rather than recreated.
+func TestZoneOutdatedPolicyIsUpdatedInPlace(t *testing.T) {
+	f := zoneTestFake(t)
+	zoneTestGroup(f)
+	name := "cs-unifi-bouncer-ipv4-External->Internal-0"
+	outdated := zoneTestPolicy(name, "group-0")
+	outdated.ConnectionStateType = "ALL"
+	outdated.ConnectionStates = nil
+	f.policies[name] = outdated
+
+	mal := loadTestState(f)
+	flush(mal, false)
+
+	if f.policyCreates != 0 || f.policyDeletes != 0 || f.policyUpdates != 1 {
+		t.Fatalf("policy creates/updates/deletes=%d/%d/%d, want 0/1/0",
+			f.policyCreates, f.policyUpdates, f.policyDeletes)
+	}
+	updated := f.policies[name]
+	if updated.ID != outdated.ID || updated.ConnectionStateType != "CUSTOM" {
+		t.Fatalf("policy not updated in place: %+v", updated)
+	}
+}
+
+// A policy whose name no longer matches its zones (e.g. a renamed zone) is
+// replaced by one with the canonical name.
+func TestZoneNonCanonicalPolicyIsReplaced(t *testing.T) {
+	f := zoneTestFake(t)
+	zoneTestGroup(f)
+	stale := "cs-unifi-bouncer-ipv4-WAN->Internal-0"
+	f.policies[stale] = zoneTestPolicy(stale, "group-0")
+
+	mal := loadTestState(f)
+	flush(mal, false)
+
+	if _, exists := f.policies[stale]; exists {
+		t.Fatalf("stale policy %s was not deleted", stale)
+	}
+	if _, exists := f.policies["cs-unifi-bouncer-ipv4-External->Internal-0"]; !exists || f.policyCreates != 1 {
+		t.Fatalf("canonical policy not created: creates=%d", f.policyCreates)
+	}
+}
+
+func TestZoneDuplicatePolicyIsDeleted(t *testing.T) {
+	f := zoneTestFake(t)
+	zoneTestGroup(f)
+	name := "cs-unifi-bouncer-ipv4-External->Internal-0"
+	first := zoneTestPolicy(name, "group-0")
+	second := zoneTestPolicy(name, "group-0")
+	second.ID = "duplicate"
+	f.policies["first"] = first
+	f.policies["second"] = second
+
+	mal := loadTestState(f)
+	flush(mal, false)
+
+	if len(f.policies) != 1 || f.policyDeletes != 1 || f.policyCreates != 0 {
+		t.Fatalf("policies=%d deletes=%d creates=%d, want 1/1/0",
+			len(f.policies), f.policyDeletes, f.policyCreates)
+	}
+}
+
+func TestZoneUnrelatedPoliciesAreNotAdopted(t *testing.T) {
+	f := zoneTestFake(t)
+	name := "Allow cs-unifi-bouncer monitoring"
+	f.policies[name] = zoneTestPolicy(name, "")
+
+	mal := loadTestState(f)
+	flush(mal, false)
+
+	if _, exists := f.policies[name]; !exists || f.policyDeletes != 0 {
+		t.Fatalf("unrelated policy was deleted")
+	}
+}
