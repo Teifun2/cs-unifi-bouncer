@@ -1,4 +1,4 @@
-module github.com/teifun2/cs-unifi-bouncer
+module github.com/cachamber/cs-unifi-bouncer
 
 go 1.24.1
 

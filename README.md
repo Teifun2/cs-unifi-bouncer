@@ -1,17 +1,17 @@
 <p align="center">
-<img src="https://github.com/teifun2/cs-unifi-bouncer/raw/main/docs/assets/crowdsec_unifi_logo.png" alt="CrowdSec" title="CrowdSec" width="300" height="280" />
+<img src="https://github.com/cachamber/cs-unifi-bouncer/raw/main/docs/assets/crowdsec_unifi_logo.png" alt="CrowdSec" title="CrowdSec" width="300" height="280" />
 </p>
 
 # CrowdSec Unifi Bouncer
 
 A CrowdSec Bouncer for Unifi appliance
 
-![GitHub](https://img.shields.io/github/license/teifun2/cs-unifi-bouncer)
-![GitHub go.mod Go version](https://img.shields.io/github/go-mod/go-version/teifun2/cs-unifi-bouncer)
-[![Go Report Card](https://goreportcard.com/badge/github.com/teifun2/cs-unifi-bouncer)](https://goreportcard.com/report/github.com/teifun2/cs-unifi-bouncer)
-[![Maintainability](https://qlty.sh/badges/c1f1c4cf-fabf-45bb-a5c2-4ad04ec6d4ac/maintainability.svg)](https://qlty.sh/gh/Teifun2/projects/cs-unifi-bouncer)
-[![ci](https://github.com/teifun2/cs-unifi-bouncer/actions/workflows/container-release.yaml/badge.svg)](https://github.com/teifun2/cs-unifi-bouncer/actions/workflows/container-release.yaml)
-![GitHub tag (latest SemVer)](https://img.shields.io/github/v/tag/teifun2/cs-unifi-bouncer)
+![GitHub](https://img.shields.io/github/license/cachamber/cs-unifi-bouncer)
+![GitHub go.mod Go version](https://img.shields.io/github/go-mod/go-version/cachamber/cs-unifi-bouncer)
+[![Go Report Card](https://goreportcard.com/badge/github.com/cachamber/cs-unifi-bouncer)](https://goreportcard.com/report/github.com/cachamber/cs-unifi-bouncer)
+[![Maintainability](https://qlty.sh/badges/c1f1c4cf-fabf-45bb-a5c2-4ad04ec6d4ac/maintainability.svg)](https://qlty.sh/gh/cachamber/projects/cs-unifi-bouncer)
+[![ci](https://github.com/cachamber/cs-unifi-bouncer/actions/workflows/container-release.yaml/badge.svg)](https://github.com/cachamber/cs-unifi-bouncer/actions/workflows/container-release.yaml)
+![GitHub tag (latest SemVer)](https://img.shields.io/github/v/tag/cachamber/cs-unifi-bouncer)
 
 > [!WARNING]
 > **MongoDB CPU Overload Issue**: Some users experience high CPU usage and slow UniFi control plane performance when running this bouncer due to excessive audit logging. See the [MongoDB CPU Overload](#mongodb-cpu-overload) troubleshooting section for details and the workaround solution.
@@ -147,7 +147,7 @@ ko build -B --platform=linux/amd64,linux/arm64,linux/arm .
 ## Prerequisites
 
 You should have a Unifi appliance and a CrowdSec instance running.  
-The container is available as docker image `ghcr.io/teifun2/cs-unifi-bouncer`. It must have access to CrowdSec and to Unifi.
+The container is available as docker image `ghcr.io/cachamber/cs-unifi-bouncer`. It must have access to CrowdSec and to Unifi.
 
 Generate a bouncer API key following [CrowdSec documentation](https://doc.crowdsec.net/docs/cscli/cscli_bouncers_add)
 

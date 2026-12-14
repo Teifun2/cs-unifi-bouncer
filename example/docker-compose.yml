@@ -1,7 +1,7 @@
 version: "3.8"
 services:
   bouncer-unifi:
-    image: ghcr.io/teifun2/cs-unifi-bouncer:latest
+    image: ghcr.io/cachamber/cs-unifi-bouncer:latest
     container_name: bouncer-unifi
     secrets:
       - crowdsec_bouncer_api_key
